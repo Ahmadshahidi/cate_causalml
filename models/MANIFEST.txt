@@ -1,0 +1,87 @@
+======================================================================
+CAUSALML UPLIFT PIPELINE — MODEL PACKAGE MANIFEST
+======================================================================
+Generated  : 2026-05-12T15:23:49.014095
+Directory  : /home/ahmad/cate_causalml/models
+
+──────────────────────────────────────────────────────────────────────
+FEATURE SELECTION
+──────────────────────────────────────────────────────────────────────
+  Step 1: Variance + correlation pruning (shared pool)
+  Step 2b: Boruta-SHAP against attrition target → AttritionModel features
+  Step 2c: PSM-Leshy (confounder discovery) → force-included in X-Learner
+  X-Learner: two-stage internal selection (top-10 tau importance ∪ PSM-confirmed)
+             12 features selected for final model
+  Attrition: 16 features
+
+──────────────────────────────────────────────────────────────────────
+ARTEFACTS
+──────────────────────────────────────────────────────────────────────
+
+  Step-1 Pruner
+    File    : step1_pruner.joblib
+    Details : Variance threshold=0.01, Correlation threshold=0.95
+            : Removed (variance): 199, (correlation): 174
+
+  Step-2b Boruta (Attrition target)
+    File    : step2_boruta_attrition.joblib
+    Details : n_trials=50, percentile=100
+            : Features selected: 16  → attrition_feature_names.json
+
+  causalML X-Learner (XGBoost)
+    File    : xlearner_causalml.joblib
+    Details : Arms: [np.int64(1), np.int64(2), np.int64(3), np.int64(4)]
+            : Selected features: 12 (tau-importance top-10 ∪ PSM-confirmed)
+
+  Attrition Model (CatBoostClassifier)
+    File    : attrition_model.joblib
+    Details : Predicts P(on-book at month 9)
+            : Attrition feature set: 16 features
+
+  Attrition Feature Name List
+    File    : attrition_feature_names.json
+    Details : 16 features for AttritionModel
+
+  Config Snapshot
+    File    : pipeline_config.json
+    Details : Cost params, arm map, decile settings at training time
+
+──────────────────────────────────────────────────────────────────────
+TREATMENT / OFFER DESIGN
+──────────────────────────────────────────────────────────────────────
+  Arm 0: Control     offer=$0
+  Arm 1: $100        offer=$100
+  Arm 2: $400        offer=$400
+  Arm 3: $500        offer=$500
+  Arm 4: $1000       offer=$1000
+
+──────────────────────────────────────────────────────────────────────
+COST PARAMETERS
+──────────────────────────────────────────────────────────────────────
+  Offer cost rate  : 0.6 (× offer $)
+  Remail cost      : $3.0 per prospect
+  Stipulation cost : $0 (zero)
+
+──────────────────────────────────────────────────────────────────────
+DECILE TARGETING
+──────────────────────────────────────────────────────────────────────
+  Total deciles    : 10
+  Top deciles mailed: 3  (~30% of population)
+
+──────────────────────────────────────────────────────────────────────
+HOW TO SCORE NEW DATA
+──────────────────────────────────────────────────────────────────────
+  python src/scoring/score_new_data.py \
+      --input  path/to/new_prospects.csv \
+      --output path/to/scored_prospects.csv
+
+  Output columns:
+    cate_treatment_1/2/3  — CATE (uplift) per offer arm (causalML)
+    retention_probability — P(on-book at month 9)
+    net_lift_arm_0/1/2/3  — net lift per arm  (arm 0 = 0 by construction)
+    optimal_offer_arm     — best arm ID
+    optimal_offer_name    — e.g. '$400'
+    optimal_net_lift      — net lift of best arm
+    decile                — 1 (lowest) to 10 (highest)
+    mail_flag             — 1 = top-3 decile → send letter
+======================================================================
