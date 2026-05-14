@@ -39,6 +39,9 @@ import sys
 import warnings
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
 from sklearn.linear_model import LogisticRegression
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.preprocessing import OrdinalEncoder, StandardScaler
@@ -417,6 +420,85 @@ class PropensityWeighter:
             )
             for arm_id in self.arm_ids
         }
+
+    # ------------------------------------------------------------------
+    # Love plots
+    # ------------------------------------------------------------------
+    def plot_love(self, save_dir: str, file_prefix: str = 'love_plot') -> None:
+        """
+        Save one horizontal grouped-bar Love plot per treatment arm.
+
+        Each feature gets three bars:
+          • Before weighting   (red)
+          • After overlap weighting (orange)
+          • After entropy balancing (green)
+
+        A dashed vertical line marks the SMD threshold.
+        Features are sorted by pre-weighting SMD (largest at top).
+        """
+        if self.smd_report is None or self.smd_report.empty:
+            print("  No SMD data available for Love plots — skipping.")
+            return
+
+        os.makedirs(save_dir, exist_ok=True)
+
+        BAR_H  = 0.25
+        COLORS = {
+            'before':  '#d62728',   # red
+            'overlap': '#ff7f0e',   # orange
+            'final':   '#2ca02c',   # green
+        }
+        LABELS = {
+            'before':  'Before weighting',
+            'overlap': 'After overlap weighting',
+            'final':   'After entropy balancing',
+        }
+
+        for arm_id in self.arm_ids:
+            arm_name = config.TREATMENTS.get(arm_id, str(arm_id))
+            arm_df = (
+                self.smd_report[self.smd_report['arm_id'] == arm_id]
+                .sort_values('smd_before', ascending=True)  # worst balance at top
+                .reset_index(drop=True)
+            )
+            if arm_df.empty:
+                continue
+
+            n     = len(arm_df)
+            y_pos = np.arange(n)
+
+            fig, ax = plt.subplots(figsize=(9, max(4, n * 0.35 + 1.5)))
+            fig.patch.set_facecolor('white')
+            ax.set_facecolor('white')
+
+            ax.barh(y_pos + BAR_H, arm_df['smd_before'].values,
+                    height=BAR_H, color=COLORS['before'],  label=LABELS['before'],  align='center')
+            ax.barh(y_pos,          arm_df['smd_overlap'].values,
+                    height=BAR_H, color=COLORS['overlap'], label=LABELS['overlap'], align='center')
+            ax.barh(y_pos - BAR_H, arm_df['smd_final'].values,
+                    height=BAR_H, color=COLORS['final'],   label=LABELS['final'],   align='center')
+
+            ax.axvline(self.smd_threshold, color='black', linestyle='--',
+                       linewidth=1.2, label=f'Threshold ({self.smd_threshold})')
+
+            ax.set_yticks(y_pos)
+            ax.set_yticklabels(arm_df['feature'].tolist(), fontsize=8)
+            ax.set_xlabel('Absolute Standardized Mean Difference (SMD)', fontsize=11)
+            ax.set_title(
+                f'Love Plot — Arm {arm_id} ({arm_name}) vs Control',
+                fontsize=12, fontweight='bold', pad=10,
+            )
+            ax.legend(loc='lower right', fontsize=8)
+            ax.set_xlim(left=0)
+            ax.grid(True, alpha=0.3, axis='x', linestyle='--')
+            ax.spines['top'].set_visible(False)
+            ax.spines['right'].set_visible(False)
+
+            fig.tight_layout()
+            save_path = os.path.join(save_dir, f'{file_prefix}_arm_{arm_id}.png')
+            fig.savefig(save_path, dpi=150, bbox_inches='tight')
+            plt.close(fig)
+            print(f"  Love plot saved: {save_path}")
 
     # ------------------------------------------------------------------
     # Report

@@ -7,8 +7,13 @@ import os
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, 'data')
-RESULTS_DIR = os.path.join(BASE_DIR, 'results')
+DATA_DIR         = os.path.join(BASE_DIR, 'data')
+TESTING_SETS_DIR = os.path.join(DATA_DIR, 'testing-sets')
+RESULTS_DIR      = os.path.join(BASE_DIR, 'results')
+
+ATTRITION_MODEL_RESULTS_DIR = os.path.join(RESULTS_DIR, 'attrition-model')
+XLEARNER_MODEL_RESULTS_DIR  = os.path.join(RESULTS_DIR, 'xlearner-model')
+TESTING_RESULTS_DIR         = os.path.join(RESULTS_DIR, 'testing-results')
 
 # Data Generation Parameters
 N_SAMPLES = 20000        # ~5,000 samples per treatment arm
@@ -415,6 +420,10 @@ TOP_N_DECILES  = 3    # Top deciles that receive a letter of offer
 # ===========================================================
 # Create output directories
 # ===========================================================
-os.makedirs(DATA_DIR,    exist_ok=True)
-os.makedirs(RESULTS_DIR, exist_ok=True)
-os.makedirs(MODELS_DIR,  exist_ok=True)
+os.makedirs(DATA_DIR,                    exist_ok=True)
+os.makedirs(TESTING_SETS_DIR,            exist_ok=True)
+os.makedirs(RESULTS_DIR,                 exist_ok=True)
+os.makedirs(ATTRITION_MODEL_RESULTS_DIR, exist_ok=True)
+os.makedirs(XLEARNER_MODEL_RESULTS_DIR,  exist_ok=True)
+os.makedirs(TESTING_RESULTS_DIR,         exist_ok=True)
+os.makedirs(MODELS_DIR,                  exist_ok=True)

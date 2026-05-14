@@ -260,7 +260,7 @@ def main():
     # ================================================================
     t_step = _step_header("SIEVE STEP 1 — INITIAL PRUNING  (Variance + Correlation)", 1, start_time)
 
-    step1_report_path = os.path.join(config.RESULTS_DIR, 'step1_pruning_report.txt')
+    step1_report_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'step1_pruning_report.txt')
     X_step1, pruner = run_initial_pruning(
         X,
         y=y_balance,
@@ -277,7 +277,7 @@ def main():
         "SIEVE STEP 2b — BORUTA-SHAP  (Attrition target → AttritionModel)", '2b', start_time)
 
     step2_attrition_report_path = os.path.join(
-        config.RESULTS_DIR, 'step2_boruta_attrition_report.txt')
+        config.ATTRITION_MODEL_RESULTS_DIR, 'step2_boruta_attrition_report.txt')
     X_attrition, boruta_attrition = run_boruta_shap(
         X_step1,
         y=y_attrition,
@@ -307,7 +307,7 @@ def main():
           f"{100*(1-X_attrition.shape[1]/X.shape[1]):.1f}%")
     print("="*70)
 
-    attrition_features_path = os.path.join(config.RESULTS_DIR, 'attrition_selected_features.txt')
+    attrition_features_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'attrition_selected_features.txt')
     with open(attrition_features_path, 'w') as f:
         f.write(f"Attrition Selected Features ({len(X_attrition.columns)}):\n")
         f.write("="*60 + "\n\n")
@@ -334,6 +334,10 @@ def main():
             random_state = config.RANDOM_SEED,
         )
         print(f"  Train rows: {len(train_idx):,}   Test rows: {len(test_idx):,}")
+        _raw_stem     = os.path.splitext(config.RAW_DATA_FILE)[0]
+        _holdout_path = os.path.join(config.TESTING_SETS_DIR, f'holdout_{_raw_stem}.csv')
+        df.loc[test_idx].to_csv(_holdout_path, index=False)
+        print(f"  Holdout CSV saved: {_holdout_path}")
     else:
         train_idx = X_step2.index
         test_idx  = pd.Index([], dtype=X_step2.index.dtype)
@@ -353,7 +357,7 @@ def main():
     print("  Confirmed features predict treatment assignment → confounders.")
     print("  These are force-included in the causalML X-Learner feature set.\n")
 
-    step2c_report_path = os.path.join(config.RESULTS_DIR,
+    step2c_report_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR,
                                        'step2c_psm_leshy_report.txt')
     _, boruta_psm = run_boruta_shap(
         X_step2.loc[train_idx],
@@ -372,7 +376,7 @@ def main():
         print("    (none — no feature significantly predicts treatment assignment)")
     print(f"\n  Report saved: {step2c_report_path}")
     boruta_psm.plot_leshy_hitrates(
-        save_dir  = config.RESULTS_DIR,
+        save_dir  = config.ATTRITION_MODEL_RESULTS_DIR,
         title     = 'PSM-Leshy Confounder Discovery  (treatment ~ X)',
         file_stem = 'step2c_psm_leshy_hitrates',
     )
@@ -397,7 +401,7 @@ def main():
     y_for_xlearner = y_balance.loc[train_idx]
     t_for_xlearner = treatment.loc[train_idx]
 
-    step2d_report_path = os.path.join(config.RESULTS_DIR, 'step2d_propensity_report.txt')
+    step2d_report_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'step2d_propensity_report.txt')
     ps_weighter = run_propensity_weighting(
         X            = X_for_xlearner,
         treatment    = t_for_xlearner,
@@ -410,7 +414,7 @@ def main():
 
     # Save SMD summary CSV
     if not ps_weighter.smd_report.empty:
-        smd_csv_path = os.path.join(config.RESULTS_DIR, 'step2d_smd_summary.csv')
+        smd_csv_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'step2d_smd_summary.csv')
         ps_weighter.smd_report.to_csv(smd_csv_path, index=False)
         print(f"\n  SMD summary CSV saved: {smd_csv_path}")
 
@@ -425,6 +429,7 @@ def main():
                 flag = ' ✗' if row['smd_final'] > 0.1 else ''
                 print(f"      {row['feature']:<45} SMD={row['smd_final']:.4f}{flag}")
 
+    ps_weighter.plot_love(save_dir=config.XLEARNER_MODEL_RESULTS_DIR)
     _step_done("PROPENSITY WEIGHTING", t_step)
 
     # ================================================================
@@ -440,14 +445,14 @@ def main():
     t_step = _step_header(
         "MODEL 1 — CAUSALML X-LEARNER  (BaseXRegressor + XGBoost)", 3, start_time)
 
-    causalml_results_dir = os.path.join(config.RESULTS_DIR, 'causalml')
+    xlearner_results_dir = config.XLEARNER_MODEL_RESULTS_DIR
     xlearner_causalml_model, causalml_metrics_df = train_xlearner_causalml(
         X                = X_for_xlearner,
         y                = y_for_xlearner,
         treatment        = t_for_xlearner,
         sample_weight    = sample_weight_xl,      # Step 2d overlap/ebal weights
         ps_weighter      = ps_weighter,           # Step 2d calibrated PS → p= blending
-        save_results_dir = causalml_results_dir,
+        save_results_dir = xlearner_results_dir,
         psm_confirmed    = psm_leshy_confirmed,   # Step 2c confounders → force-include
         top_n_importance = 10,                    # keep top-10 by tau-model gain
     )
@@ -468,7 +473,7 @@ def main():
         X                = X_attrition.loc[train_idx],
         y                = y_attrition.loc[train_idx],
         treatment        = treatment.loc[train_idx],
-        save_results_dir = config.RESULTS_DIR,
+        save_results_dir = config.ATTRITION_MODEL_RESULTS_DIR,
     )
 
     retention_proba = attrition_model.predict_proba(X_attrition, treatment=treatment)
@@ -477,7 +482,7 @@ def main():
         'retention_probability': retention_proba,
         'predicted_on_book':    (retention_proba >= 0.5).astype(int),
     })
-    retention_path = os.path.join(config.RESULTS_DIR, 'retention_predictions.csv')
+    retention_path = os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'retention_predictions.csv')
     retention_df.to_csv(retention_path, index=False)
     print(f"\n  Retention predictions saved to: {retention_path}")
     _step_done("ATTRITION PREDICTION MODEL", t_step)
@@ -506,14 +511,14 @@ def main():
     if eval_test_size > 0:
         insights['split'] = np.where(insights.index.isin(train_idx), 'train', 'test')
 
-    insights_path = os.path.join(config.RESULTS_DIR, 'combined_insights.csv')
+    insights_path = os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'combined_insights.csv')
     insights.to_csv(insights_path, index=False)
     print(f"\n  Combined insights saved to: {insights_path}")
 
     # Save separate train/test sub-files when hold-out split is active
     if eval_test_size > 0:
-        train_insights_path = os.path.join(config.RESULTS_DIR, 'combined_insights_train.csv')
-        test_insights_path  = os.path.join(config.RESULTS_DIR, 'combined_insights_test.csv')
+        train_insights_path = os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'combined_insights_train.csv')
+        test_insights_path  = os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'combined_insights_test.csv')
         insights.loc[train_idx].to_csv(train_insights_path, index=False)
         insights.loc[test_idx].to_csv(test_insights_path,  index=False)
         print(f"  Train insights ({len(train_idx):,} rows): {train_insights_path}")
@@ -557,7 +562,7 @@ def main():
     _, _, _, _, decile_strat_df = xlearner_causalml_model.evaluate_net_uplift(
         X           = X_step2,
         insights_df = insights,
-        save_dir    = causalml_results_dir,
+        save_dir    = xlearner_results_dir,
     )
     _step_done("CAUSALML NET-UPLIFT ANALYSIS", t_step)
 
@@ -573,11 +578,11 @@ def main():
         xlearner_causalml_model.evaluate_net_uplift(
             X             = X_step2.loc[test_idx],
             insights_df   = insights.loc[test_idx],
-            save_dir      = causalml_results_dir,
+            save_dir      = config.TESTING_RESULTS_DIR,
             output_subdir = 'net_uplift_holdout',
         )
         print(f"    causalML holdout outputs saved to: "
-              f"{os.path.join(causalml_results_dir, 'net_uplift_holdout')}/")
+              f"{os.path.join(config.TESTING_RESULTS_DIR, 'net_uplift_holdout')}/")
         _step_done("CAUSALML HOLDOUT NET-UPLIFT", t_step)
 
     optimizer = NetValueOptimizer()
@@ -595,16 +600,16 @@ def main():
         X_features     = X_step2,
         insights_df    = insights,
         xlearner_model = xlearner_causalml_model,
-        save_dir       = config.RESULTS_DIR,
+        save_dir       = config.XLEARNER_MODEL_RESULTS_DIR,
     )
-    remail_opt_path = os.path.join(config.RESULTS_DIR, 'remail_optimization_results.csv')
+    remail_opt_path = os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'remail_optimization_results.csv')
     _step_done("PER-PROSPECT REMAIL OPTIMIZATION", t_step)
 
     # ================================================================
     # FINAL SUMMARY
     # ================================================================
     elapsed            = time.time() - start_time
-    feature_sheet_path = os.path.join(config.RESULTS_DIR, 'feature_pipeline_summary.csv')
+    feature_sheet_path = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'feature_pipeline_summary.csv')
 
     print("\n" + "="*70)
     print("PIPELINE EXECUTION COMPLETE")
@@ -618,20 +623,20 @@ def main():
     print(f"      {step2c_report_path}  (PSM-Leshy confounders)")
     print(f"    Feature pipeline spreadsheet : {feature_sheet_path}")
     print(f"    PSM-Leshy confounder chart   : "
-          f"{os.path.join(config.RESULTS_DIR, 'step2c_psm_leshy_hitrates.png')}")
+          f"{os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'step2c_psm_leshy_hitrates.png')}")
     print(f"    X-Learner importance chart   : "
-          f"{os.path.join(causalml_results_dir, 'xlearner_feature_importance.png')}")
+          f"{os.path.join(xlearner_results_dir, 'xlearner_feature_importance.png')}")
     print(f"    Attrition selected features: {attrition_features_path}")
     print(f"    causalML AUUC metrics      : "
-          f"{os.path.join(causalml_results_dir, 'causalml_auuc_metrics.csv')}")
-    print(f"    causalML net-uplift outputs: {os.path.join(causalml_results_dir, 'net_uplift')}/")
+          f"{os.path.join(xlearner_results_dir, 'causalml_auuc_metrics.csv')}")
+    print(f"    causalML net-uplift outputs: {os.path.join(xlearner_results_dir, 'net_uplift')}/")
     print(f"    Retention predictions      : {retention_path}")
     print(f"    Combined insights          : {insights_path}")
     print(f"    Remail opt. results        : {remail_opt_path}")
     print(f"    Remail comparison chart    : "
-          f"{os.path.join(config.RESULTS_DIR, 'remail_optimization_comparison.png')}")
+          f"{os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'remail_optimization_comparison.png')}")
     print(f"    Remail offer dist. chart   : "
-          f"{os.path.join(config.RESULTS_DIR, 'remail_offer_distribution.png')}")
+          f"{os.path.join(config.XLEARNER_MODEL_RESULTS_DIR, 'remail_offer_distribution.png')}")
 
     # Print decile strategy winner
     best_decile_row = decile_strat_df.loc[
@@ -698,7 +703,7 @@ def main():
     # ================================================================
     # FEATURE PIPELINE SPREADSHEET
     # ================================================================
-    tau_imp_csv = os.path.join(causalml_results_dir, 'causalml_tau_feature_importance.csv')
+    tau_imp_csv = os.path.join(xlearner_results_dir, 'causalml_tau_feature_importance.csv')
     try:
         _build_feature_spreadsheet(
             X_all             = X,
@@ -730,33 +735,36 @@ def main():
     _step_done("SAVE MODEL PACKAGE", t_step)
 
     # ================================================================
-    # STEP 6: HOLDOUT EVALUATION  (evaluate_holdout.py)
+    # STEP 6: TESTING-SET EVALUATION  (all CSVs in data/testing-sets/)
     # ================================================================
-    if eval_test_size > 0:
-        t_step = _step_header(
-            "STEP 6 — END-TO-END HOLDOUT EVALUATION  (evaluate_holdout.py)",
-            6, start_time)
-        print(f"\n  Scoring the held-out test set ({len(test_idx):,} rows) through")
-        print(f"  the freshly saved model package and running full diagnostics.\n")
+    t_step = _step_header(
+        "STEP 6 — TESTING-SET EVALUATION  (data/testing-sets/)",
+        6, start_time)
 
-        holdout_dir = os.path.join(config.RESULTS_DIR, 'holdout_eval')
-        df_test_raw = df.loc[test_idx].copy()
+    _testing_csvs = sorted(
+        f for f in os.listdir(config.TESTING_SETS_DIR)
+        if f.lower().endswith('.csv')
+    )
 
-        evaluate_holdout(
-            df_raw     = df_test_raw,
-            output_dir = holdout_dir,
-            models_dir = config.MODELS_DIR,
-            label      = '_pipeline',
-        )
+    if _testing_csvs:
+        print(f"\n  {len(_testing_csvs)} file(s) found in {config.TESTING_SETS_DIR}:")
+        for _csv_file in _testing_csvs:
+            _file_stem = os.path.splitext(_csv_file)[0]
+            _out_dir   = os.path.join(config.TESTING_RESULTS_DIR, _file_stem)
+            os.makedirs(_out_dir, exist_ok=True)
+            print(f"\n  Evaluating: {_csv_file}  →  {_out_dir}/")
+            _df_eval = pd.read_csv(os.path.join(config.TESTING_SETS_DIR, _csv_file))
+            evaluate_holdout(
+                df_raw     = _df_eval,
+                output_dir = _out_dir,
+                models_dir = config.MODELS_DIR,
+                label      = '',
+            )
+            print(f"  ✓ {_file_stem} evaluation complete")
+    else:
+        print(f"\n  No CSV files in {config.TESTING_SETS_DIR} — skipping.")
 
-        print(f"\n  Holdout evaluation outputs saved to: {holdout_dir}/")
-        print(f"    • scored_holdout_pipeline.csv")
-        print(f"    • decile_actual_balance_pipeline.csv / .png")
-        print(f"    • attrition_roc_curve_pipeline.png")
-        print(f"    • attrition_confusion_matrix_pipeline.png")
-        print(f"    • attrition_metrics_pipeline.csv")
-        print(f"    • auuc_comparison_pipeline.png  (+ uplift / qini / gain charts)")
-        _step_done("HOLDOUT EVALUATION", t_step)
+    _step_done("TESTING-SET EVALUATION", t_step)
 
     print(f"\n  To score a new prospect file:")
     print(f"    python src/scoring/score_new_data.py \\")
@@ -773,7 +781,7 @@ def main():
     print(f"    MANIFEST.txt                      — human-readable package summary")
     print(f"\n  Step 2d outputs:")
     print(f"    {step2d_report_path}")
-    smd_csv_path_ref = os.path.join(config.RESULTS_DIR, 'step2d_smd_summary.csv')
+    smd_csv_path_ref = os.path.join(config.ATTRITION_MODEL_RESULTS_DIR, 'step2d_smd_summary.csv')
     print(f"    {smd_csv_path_ref}")
     print("\n" + "="*70 + "\n")
 
