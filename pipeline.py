@@ -754,11 +754,20 @@ def main():
             os.makedirs(_out_dir, exist_ok=True)
             print(f"\n  Evaluating: {_csv_file}  →  {_out_dir}/")
             _df_eval = pd.read_csv(os.path.join(config.TESTING_SETS_DIR, _csv_file))
-            evaluate_holdout(
+            _eval_result = evaluate_holdout(
                 df_raw     = _df_eval,
                 output_dir = _out_dir,
                 models_dir = config.MODELS_DIR,
                 label      = '',
+            )
+            _scored   = _eval_result['scored']
+            _xl_feats = xlearner_causalml_model.feature_names
+            _X_net    = _scored[[f for f in _xl_feats if f in _scored.columns]]
+            xlearner_causalml_model.evaluate_net_uplift(
+                X             = _X_net,
+                insights_df   = _scored,
+                save_dir      = _out_dir,
+                output_subdir = 'net_uplift',
             )
             print(f"  ✓ {_file_stem} evaluation complete")
     else:
