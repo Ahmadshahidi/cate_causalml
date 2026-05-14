@@ -1227,10 +1227,14 @@ class NetValueOptimizer:
         N_T = int(w.sum())
         N_C = N - N_T
 
-        if N_T == 0 or N_C == 0:
+        if N_T == 0:
             raise ValueError(
-                "compute_qini_combined_wgt: need at least one treated "
-                "and one control unit.")
+                "compute_qini_combined_wgt: need at least one treated unit.")
+
+        no_control = (N_C == 0)
+        if no_control:
+            print("  [qini_wgt] WARNING: no control units in matched subset — "
+                  "control contribution set to 0 (treated-only Qini).")
 
         # Sort descending by predicted score
         order  = np.argsort(-s)
@@ -1242,7 +1246,10 @@ class NetValueOptimizer:
         cum_yc = np.cumsum(y_sort * (1 - w_sort))  # Σ y for control in top-k
 
         # Radcliffe Qini at every row k = 1…N
-        q_all   = (cum_yt - cum_yc * (N_T / N_C)) / N
+        if no_control:
+            q_all = cum_yt / N          # control term = 0; treated-only Qini
+        else:
+            q_all = (cum_yt - cum_yc * (N_T / N_C)) / N
         pct_all = np.arange(1, N + 1) / N * 100.0
 
         # Subsample to n_steps evenly-spaced points; always anchor at 0
@@ -1267,10 +1274,11 @@ class NetValueOptimizer:
             'auuc_random':     auuc_rand,
             'auuc_lift':       auuc_lift,
             'auuc_normalized': auuc_norm,
-            'N':         int(N),
-            'N_T':       N_T,
-            'N_C':       N_C,
-            'N_matched': N_matched,
+            'N':          int(N),
+            'N_T':        N_T,
+            'N_C':        N_C,
+            'N_matched':  N_matched,
+            'no_control': no_control,
         }
 
     def plot_qini_combined_wgt(self, qini_data, save_path=None):
@@ -1308,7 +1316,9 @@ class NetValueOptimizer:
             f"Normalised AUUC: {qini_data['auuc_normalized']:.4f}\n"
             f"N matched={qini_data['N_matched']:,}  "
             f"treated={qini_data['N_T']:,}  "
-            f"control={qini_data['N_C']:,}",
+            f"control={qini_data['N_C']:,}"
+            + ("\n⚠ no control matches — control baseline = 0"
+               if qini_data.get('no_control') else ""),
             transform=ax.transAxes, fontsize=9,
             va='bottom', ha='right',
             bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5),
